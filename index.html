@@ -1,0 +1,278 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zone Barber's | Reservas</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111;color:#f5f5f5;font-family:Arial,sans-serif}
+header{text-align:center;padding:45px 15px;background:#181818;border-bottom:2px solid #a52a2a}
+header h1{font-size:38px;margin:0;letter-spacing:3px}
+header h1 span{color:#b52c2c}
+header p{color:#aaa}
+main{max-width:650px;margin:30px auto;padding:20px}
+.card{background:#1c1c1c;border:1px solid #333;border-radius:14px;padding:22px;margin-bottom:20px}
+h2{font-size:20px;margin-top:0}
+label{display:block;margin:15px 0 7px;color:#ddd}
+input,select{width:100%;padding:14px;border-radius:8px;border:1px solid #555;background:#292929;color:white;font-size:16px}
+button{border:0;border-radius:8px;padding:14px;background:#a52a2a;color:white;font-weight:bold;font-size:16px;cursor:pointer;width:100%;margin-top:18px}
+button:disabled{opacity:.5;cursor:not-allowed}
+#message{margin-top:15px;line-height:1.5}
+.slots{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:12px}
+.slot{margin:0;background:#333;border:1px solid #555;padding:12px 5px}
+.slot.selected{background:#a52a2a;border-color:#e66}
+.slot:disabled{background:#222;color:#666;text-decoration:line-through}
+.small{font-size:13px;color:#aaa;line-height:1.5}
+footer{text-align:center;color:#888;padding:25px}
+a{color:#ddd}
+</style>
+</head>
+<body>
+
+<header>
+<h1><span>ZONE</span> BARBER'S</h1>
+<p>Reservá tu próximo turno</p>
+</header>
+
+<main>
+<div class="card">
+<h2>Reservá tu turno</h2>
+
+<label>Elegí tu servicio</label>
+<select id="service">
+<option value="">Cargando servicios...</option>
+</select>
+
+<label>Elegí tu barbero</label>
+<select id="barber">
+<option value="">Cargando barberos...</option>
+</select>
+
+<label>Elegí el día</label>
+<input type="date" id="day">
+
+<label>Horarios disponibles</label>
+<div id="slots" class="slots">
+<p class="small">Elegí servicio, barbero y día.</p>
+</div>
+
+<label>Tu nombre</label>
+<input id="name" type="text" placeholder="Nombre y apellido">
+
+<label>Tu WhatsApp</label>
+<input id="whatsapp" type="tel" placeholder="Ej: 3816642426">
+
+<button id="book" disabled>Confirmar reserva</button>
+<div id="message"></div>
+</div>
+
+<div class="card">
+<h2>Horarios de atención</h2>
+<p>Lunes a sábado</p>
+<p>10:00 a 15:00</p>
+<p>18:00 a 22:00</p>
+<p class="small">Domingos cerrado.</p>
+</div>
+
+<div class="card">
+<h2>Contacto y ubicación</h2>
+<p>WhatsApp: 3816642426</p>
+<p>Instagram: @zone.barbers.ok</p>
+<p>Avenida Virgen del Valle Norte 1881, Catamarca Capital.</p>
+<a href="https://www.google.com/maps/search/?api=1&query=Avenida+Virgen+del+Valle+Norte+1881+Catamarca" target="_blank">Cómo llegar</a>
+</div>
+</main>
+
+<footer>© Zone Barber's</footer>
+
+<script>
+const SUPABASE_URL = https://rhfrblhitkhzdtcetybn.supabase.co;
+const SUPABASE_KEY = sb_publishable_mfWm6GuXqYk3sU33d0Ec6g_bmysqdr-;
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const serviceSelect = document.getElementById("service");
+const barberSelect = document.getElementById("barber");
+const dayInput = document.getElementById("day");
+const slotsDiv = document.getElementById("slots");
+const bookButton = document.getElementById("book");
+const message = document.getElementById("message");
+
+let selectedSlot = null;
+let services = [];
+let barbers = [];
+
+const today = new Date();
+const localDate = new Date(today.getTime() - today.getTimezoneOffset()*60000)
+  .toISOString().split("T")[0];
+dayInput.min = localDate;
+
+function showMessage(text, error=false){
+  message.textContent = text;
+  message.style.color = error ? "#ff7777" : "#9be3a3";
+}
+
+async function loadData(){
+  const [s,b] = await Promise.all([
+    db.from("services").select("id,name,price,duration_minutes").eq("active",true).order("id"),
+    db.from("barbers").select("id,name").eq("active",true).order("id")
+  ]);
+
+  if(s.error || b.error){
+    showMessage("No se pudieron cargar los datos. Revisá la conexión con Supabase.",true);
+    return;
+  }
+
+  services = s.data || [];
+  barbers = b.data || [];
+
+  serviceSelect.innerHTML = '<option value="">Seleccioná un servicio</option>';
+  services.forEach(item=>{
+    const option=document.createElement("option");
+    option.value=item.id;
+    option.textContent=`${item.name} - $${item.price.toLocaleString("es-AR")} (${item.duration_minutes} min)`;
+    serviceSelect.appendChild(option);
+  });
+
+  barberSelect.innerHTML = '<option value="">Seleccioná un barbero</option>';
+  barbers.forEach(item=>{
+    const option=document.createElement("option");
+    option.value=item.id;
+    option.textContent=item.name;
+    barberSelect.appendChild(option);
+  });
+}
+
+function overlaps(aStart,aEnd,bStart,bEnd){
+  return new Date(aStart)<new Date(bEnd) && new Date(aEnd)>new Date(bStart);
+}
+
+function makeSlots(){
+  const result=[];
+  [["10:00","15:00"],["18:00","22:00"]].forEach(([from,to])=>{
+    let [h,m]=from.split(":").map(Number);
+    const [endH,endM]=to.split(":").map(Number);
+    while(h*60+m<endH*60+endM){
+      result.push(`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`);
+      m+=15;
+      if(m>=60){h++;m-=60;}
+    }
+  });
+  return result;
+}
+
+function localISO(date,time){
+  return `${date}T${time}:00-03:00`;
+}
+
+async function loadSlots(){
+  selectedSlot=null;
+  bookButton.disabled=true;
+  slotsDiv.innerHTML="";
+
+  const service=services.find(x=>x.id===Number(serviceSelect.value));
+  const barber=barbers.find(x=>x.id===Number(barberSelect.value));
+  const day=dayInput.value;
+
+  if(!service || !barber || !day){
+    slotsDiv.innerHTML='<p class="small">Elegí servicio, barbero y día.</p>';
+    return;
+  }
+
+  if(new Date(day+"T12:00:00").getDay()===0){
+    slotsDiv.textContent="Los domingos estamos cerrados.";
+    return;
+  }
+
+  const {data:busy,error}=await db.rpc("get_busy_slots",{
+    p_barber_id:barber.id,
+    p_day:day
+  });
+
+  if(error){
+    showMessage("No se pudieron consultar los horarios.",true);
+    return;
+  }
+
+  const now=new Date();
+  const duration=service.duration_minutes;
+
+  makeSlots().forEach(time=>{
+    const start=localISO(day,time);
+    const end=new Date(new Date(start).getTime()+duration*60000);
+    const [hours,minutes]=time.split(":").map(Number);
+    const total=hours*60+minutes;
+    const finish=total+duration;
+
+    const withinMorning=total>=600 && finish<=900;
+    const withinEvening=total>=1080 && finish<=1320;
+    const availableHours=withinMorning || withinEvening;
+
+    const unavailable=(busy||[]).some(item=>
+      overlaps(start,end.toISOString(),item.start_at,item.end_at)
+    );
+
+    const past=new Date(start)<=now;
+    const button=document.createElement("button");
+    button.className="slot";
+    button.textContent=time;
+    button.disabled=!availableHours || unavailable || past;
+
+    button.addEventListener("click",()=>{
+      document.querySelectorAll(".slot").forEach(x=>x.classList.remove("selected"));
+      button.classList.add("selected");
+      selectedSlot=time;
+      bookButton.disabled=false;
+      showMessage("");
+    });
+
+    slotsDiv.appendChild(button);
+  });
+}
+
+serviceSelect.addEventListener("change",loadSlots);
+barberSelect.addEventListener("change",loadSlots);
+dayInput.addEventListener("change",loadSlots);
+
+bookButton.addEventListener("click",async()=>{
+  const service=services.find(x=>x.id===Number(serviceSelect.value));
+  const barber=barbers.find(x=>x.id===Number(barberSelect.value));
+  const name=document.getElementById("name").value.trim();
+  const whatsapp=document.getElementById("whatsapp").value.trim();
+
+  if(!service || !barber || !dayInput.value || !selectedSlot || !name || !whatsapp){
+    showMessage("Completá todos los datos y elegí un horario.",true);
+    return;
+  }
+
+  bookButton.disabled=true;
+  showMessage("Registrando tu reserva...");
+
+  const {error}=await db.rpc("create_booking",{
+    p_barber_id:barber.id,
+    p_service_id:service.id,
+    p_start_at:localISO(dayInput.value,selectedSlot),
+    p_customer_name:name,
+    p_customer_whatsapp:whatsapp
+  });
+
+  if(error){
+    showMessage(error.message.includes("reservado")
+      ? "Ese horario acaba de ocuparse. Elegí otro."
+      : error.message,true);
+    await loadSlots();
+    return;
+  }
+
+  showMessage("¡Tu reserva fue registrada correctamente! Te esperamos en Zone Barber's.");
+  selectedSlot=null;
+  await loadSlots();
+});
+
+loadData();
+</script>
+</body>
+</html>
